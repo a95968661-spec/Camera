@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>好構圖 AI 相機</title>
+<meta name="description" content="在相機預覽畫面上即時分析構圖：人像姿勢、美食角度、風景地平線、多人活動，直接告訴你手機該往哪裡移。">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="好構圖">
+<meta name="theme-color" content="#000000">
+<style>
+:root{--acc:#FFD23F;--ok:#3DDC84;--warn:#FF9F43;--glass:rgba(20,20,22,.55);--ink:#fff;
+--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+[hidden]{display:none!important}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);overflow:hidden;
+font:16px/1.45 -apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Helvetica Neue",sans-serif;
+touch-action:manipulation;-webkit-user-select:none;user-select:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#start{position:fixed;inset:0;z-index:30;background:#0d0f12;display:flex;flex-direction:column;align-items:center;justify-content:center;
+padding:calc(var(--st) + 24px) 24px calc(var(--sb) + 24px);text-align:center;gap:18px}
+#start svg.hero{width:min(64vw,260px);height:auto}
+#start h1{margin:0;font-size:40px;line-height:1.05;font-weight:800;letter-spacing:.02em}
+#start p{margin:0;max-width:30em;color:#c9cdd3;font-size:16px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.chips span{padding:6px 12px;border-radius:99px;background:#1c2026;color:#e9ecef;font-size:14px}
+#go{margin-top:6px;min-height:56px;padding:0 36px;border-radius:99px;background:var(--acc);color:#111;font-weight:800;font-size:18px}
+#go:disabled{opacity:.6}
+#err{color:#ff8b7a;font-size:14px;max-width:28em;min-height:1em}
+#start small{color:#7d848d;font-size:13px;max-width:30em}
+</style>
+<section id="start">
+  <svg class="hero" viewBox="0 0 200 260" aria-hidden="true">
+    <rect x="4" y="4" width="192" height="252" rx="26" fill="#1a1e24" stroke="#2e343c" stroke-width="3"/>
+    <rect x="16" y="16" width="168" height="228" rx="16" fill="#27313d"/>
+    <path d="M16 170 L60 128 L92 152 L132 104 L184 160 L184 228 Q184 244 168 244 L32 244 Q16 244 16 228Z" fill="#3a4a3e"/>
+    <circle cx="140" cy="60" r="16" fill="#FFD23F" opacity=".9"/>
+    <g stroke="#fff" stroke-opacity=".45" stroke-width="1.5">
+      <line x1="72" y1="16" x2="72" y2="244"/><line x1="128" y1="16" x2="128" y2="244"/>
+      <line x1="16" y1="92" x2="184" y2="92"/><line x1="16" y1="168" x2="184" y2="168"/>
+    </g>
+    <g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round">
+      <circle cx="72" cy="116" r="9" fill="#fff"/>
+      <path d="M72 126 L72 170 M72 136 L58 154 M72 136 L88 148 M72 170 L62 204 M72 170 L82 204"/>
+    </g>
+    <circle cx="72" cy="92" r="20" fill="none" stroke="#3DDC84" stroke-width="3"/>
+  </svg>
+  <h1>好構圖</h1>
+  <p>打開相機就幫你看構圖。人放哪裡、地平線歪不歪、食物該俯拍還是斜拍，畫面上直接告訴你手機往哪移。</p>
+  <div class="chips"><span>人像＋姿勢參考</span><span>美食角度</span><span>風景地平線</span><span>多人活動</span></div>
+  <button id="go">開啟相機</button>
+  <div id="err" role="alert"></div>
+  <small>第一次會詢問相機和動作感測權限（水平儀要用）。照片只存在你的手機，不會上傳。</small>
+</section>
+
+<style>
+#app{position:fixed;inset:0;height:100dvh;overflow:hidden;background:#000}
+#v{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#v.mir{transform:scaleX(-1)}
+#ov{position:absolute;inset:0;pointer-events:none}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+#top{position:absolute;left:0;right:0;top:0;padding:calc(var(--st) + 8px) 12px 0;display:flex;flex-direction:column;gap:8px;align-items:stretch}
+#modes{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px}
+#modes::-webkit-scrollbar{display:none}
+#modes button{flex:none;min-height:36px;padding:0 14px;border-radius:99px;font-size:15px;font-weight:600;color:#ddd}
+#modes button[aria-pressed=true]{background:var(--acc);color:#111}
+#row2{display:flex;gap:8px;align-items:flex-start}
+#tip{flex:1;display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 14px;border-radius:18px;transition:background .25s}
+#tip b{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--acc);color:#111;font-size:19px;line-height:1}
+#tip.good b{background:var(--ok)}
+#tip .tx{display:flex;flex-direction:column}
+#tip .t{font-weight:700;font-size:16px;line-height:1.3}
+#tip .s{font-size:13px;color:#cfd3d8}
+#score{flex:none;width:58px;height:58px;border-radius:50%;position:relative;display:grid;place-items:center}
+#score svg{position:absolute;inset:0;transform:rotate(-90deg)}
+#score span{font-weight:800;font-size:19px}
+#chipsR{display:flex;gap:6px;justify-content:flex-end}
+#chipsR button{min-height:36px;padding:0 12px;border-radius:99px;font-size:13px;font-weight:600;color:#ccc}
+#chipsR button[aria-pressed=true]{color:#111;background:#fff}
+#load{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:10px 16px;border-radius:14px;font-size:14px;text-align:center}
+#cd{position:absolute;inset:0;display:none;place-items:center;font-size:120px;font-weight:800;color:#fff;text-shadow:0 4px 30px rgba(0,0,0,.5);pointer-events:none}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .35s}
+</style>
+<main id="app" hidden>
+  <video id="v" playsinline muted autoplay></video>
+  <canvas id="ov"></canvas>
+  <div id="top">
+    <div id="modes" role="group" aria-label="拍攝模式"></div>
+    <div id="row2">
+      <div id="tip" class="glass" aria-live="polite"><b>…</b><div class="tx"><span class="t">對準想拍的東西</span><span class="s">自動判斷場景中</span></div></div>
+      <div id="score" class="glass" aria-label="構圖分數">
+        <svg viewBox="0 0 58 58"><circle cx="29" cy="29" r="25" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="4"/>
+        <circle id="arc" cx="29" cy="29" r="25" fill="none" stroke="#FFD23F" stroke-width="4" stroke-linecap="round" stroke-dasharray="157" stroke-dashoffset="157"/></svg>
+        <span id="sc">–</span>
+      </div>
+    </div>
+    <div id="chipsR">
+      <button id="bGrid" class="glass" aria-pressed="true">格線</button>
+      <button id="bAuto" class="glass" aria-pressed="false">自動快門</button>
+    </div>
+  </div>
+  <div id="load" class="glass">載入 AI 模型中…</div>
+  <div id="cd"></div>
+  <div id="flash"></div>
+
+<style>
+#bottom{position:absolute;left:0;right:0;bottom:0;padding:0 0 calc(var(--sb) + 14px);display:flex;flex-direction:column;gap:12px;
+background:linear-gradient(transparent,rgba(0,0,0,.55) 40%)}
+#poses{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 14px;scrollbar-width:none}
+#poses::-webkit-scrollbar{display:none}
+#poses[hidden]{display:none}
+#poses button{flex:none;scroll-snap-align:start;width:72px;padding:6px 4px 4px;border-radius:14px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;color:#ddd}
+#poses button svg{width:34px;height:42px}
+#poses button[aria-pressed=true]{outline:2px solid var(--acc);color:#fff}
+#ctrl{display:flex;align-items:center;justify-content:space-around;padding:0 18px}
+#thumb{width:52px;height:52px;border-radius:12px;overflow:hidden;background:#222;border:2px solid rgba(255,255,255,.6)}
+#thumb img{width:100%;height:100%;object-fit:cover;display:block}
+#shot{width:78px;height:78px;border-radius:50%;border:5px solid #fff;display:grid;place-items:center}
+#shot i{width:60px;height:60px;border-radius:50%;background:#fff;transition:transform .12s,background .25s}
+#shot:active i{transform:scale(.88)}
+#shot.good i{background:var(--ok)}
+#flip{width:52px;height:52px;border-radius:50%;display:grid;place-items:center}
+#flip svg{width:26px;height:26px}
+</style>
+  <div id="bottom">
+    <div id="poses" hidden role="group" aria-label="姿勢參考"></div>
+    <div id="ctrl">
+      <button id="thumb" aria-label="看剛拍的照片"></button>
+      <button id="shot" aria-label="拍照"><i></i></button>
+      <button id="flip" class="glass" aria-label="切換前後鏡頭"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7h-3l-2-3H9L7 7H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1z"/><path d="M9 13a3 3 0 0 1 5.2-2M15 13a3 3 0 0 1-5.2 2"/><path d="M14 9.5l.4 1.6-1.6.3M10 16.5l-.4-1.6 1.6-.3"/></svg></button>
+    </div>
+  </div>
+</main>
+
+<style>
+#sheet{position:fixed;inset:0;z-index:40;background:#000;display:flex;flex-direction:column;padding:calc(var(--st) + 10px) 14px calc(var(--sb) + 14px);gap:12px}
+#sheet[hidden]{display:none}
+#sheet header{display:flex;justify-content:space-between;align-items:center}
+#sheet header button{min-height:44px;padding:0 14px;border-radius:99px;background:#222;font-weight:600}
+#big{flex:1;min-height:0;position:relative}
+#big img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;-webkit-user-select:auto;user-select:auto;-webkit-touch-callout:default}
+#strip{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;min-height:60px}
+#strip button{flex:none;scroll-snap-align:start;width:56px;height:56px;border-radius:10px;overflow:hidden;opacity:.55}
+#strip button[aria-pressed=true]{opacity:1;outline:2px solid var(--acc)}
+#strip img{width:100%;height:100%;object-fit:cover}
+#acts{display:flex;gap:10px}
+#acts button{flex:1;min-height:52px;border-radius:16px;font-weight:700;background:#222}
+#acts #save{background:var(--acc);color:#111}
+#sheet p{margin:0;text-align:center;color:#9aa0a6;font-size:13px}
+</style>
+<section id="sheet" hidden aria-label="已拍照片">
+  <header><strong id="cnt">照片</strong><button id="close">回到相機</button></header>
+  <div id="big"></div>
+  <div id="strip"></div>
+  <div id="acts"><button id="save">儲存／分享</button><button id="del">刪除</button></div>
+  <p>也可以長按照片 →「加入照片」</p>
+</section>
+
+<script type="module">
+import { FilesetResolver, PoseLandmarker, ObjectDetector } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs";
+{
+const BASE = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm";
+const POSE_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+const DET_URL = "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite";
+
+const $ = s => document.querySelector(s);
+const v = $('#v'), ov = $('#ov'), g = ov.getContext('2d');
+const ACC = '#FFD23F', OK = '#3DDC84';
+
+const MODES = [['auto','自動'],['portrait','人像'],['food','美食'],['land','風景'],['event','活動']];
+const SCENE_ZH = {portrait:'人像',food:'美食',land:'風景',event:'活動'};
+const FOOD_MAIN = new Set(['banana','apple','sandwich','orange','broccoli','carrot','hot dog','pizza','donut','cake','bowl','cup','wine glass','bottle']);
+const TALL = new Set(['cup','wine glass','bottle','cake','sandwich','hot dog']);
+const ZH = {banana:'香蕉',apple:'蘋果',sandwich:'三明治',orange:'柳橙',broccoli:'花椰菜',carrot:'紅蘿蔔','hot dog':'熱狗',pizza:'披薩',donut:'甜甜圈',cake:'蛋糕',bowl:'碗',cup:'杯子','wine glass':'酒杯',bottle:'瓶子',person:'人'};
+
+// pose templates: segment angles in degrees on screen (0 = right, 90 = down)
+const POSES = [
+  {id:'relax',n:'放鬆站姿',a:{torso:90,lu:100,lf:95,ru:78,rf:85,lt:96,ls:90,rt:82,rs:97}},
+  {id:'hip',n:'單手叉腰',a:{torso:90,lu:125,lf:35,ru:84,rf:90,lt:93,ls:90,rt:82,rs:98}},
+  {id:'hair',n:'撥頭髮',a:{torso:92,lu:96,lf:92,ru:-55,rf:-155,lt:84,ls:97,rt:97,rs:88}},
+  {id:'cheer',n:'舉手歡呼',a:{torso:90,lu:-125,lf:-105,ru:-55,rf:-75,lt:98,ls:92,rt:82,rs:88}},
+  {id:'walk',n:'走路抓拍',a:{torso:88,lu:106,lf:115,ru:72,rf:68,lt:108,ls:95,rt:76,rs:102}},
+  {id:'cross',n:'雙手抱胸',a:{torso:90,lu:100,lf:-12,ru:80,rf:-168,lt:93,ls:90,rt:87,rs:90}},
+  {id:'pocket',n:'單手插口袋',a:{torso:86,lu:98,lf:95,ru:68,rf:118,lt:98,ls:92,rt:72,rs:104}},
+];
+const SEG = [['torso',.5],['lu',1],['lf',1],['ru',1],['rf',1],['lt',.8],['ls',.8],['rt',.8],['rs',.8]];
+
+const st = {facing:'environment', mode:'auto', scene:'land', grid:true, auto:false, pose:null, stream:null};
+let W = 0, H = 0, DPR = 1, geo = {s:1, ox:0, oy:0};
+const mirror = () => st.facing === 'user';
+
+/* ---------- layout ---------- */
+function resize(){
+  const r = $('#app').getBoundingClientRect();
+  W = r.width; H = r.height; DPR = Math.min(devicePixelRatio || 1, 2);
+  ov.width = Math.round(W * DPR); ov.height = Math.round(H * DPR);
+  ov.style.width = W + 'px'; ov.style.height = H + 'px';
+}
+addEventListener('resize', resize);
+function calcGeo(){
+  const vw = v.videoWidth, vh = v.videoHeight;
+  const s = Math.max(W / vw, H / vh);
+  geo = {s, ox:(W - vw * s) / 2, oy:(H - vh * s) / 2, vw, vh};
+}
+function crop(){ // visible part of the video frame, clamped to the source
+  const sx = Math.max(0, -geo.ox / geo.s), sy = Math.max(0, -geo.oy / geo.s);
+  return [sx, sy, Math.min(geo.vw - sx, W / geo.s), Math.min(geo.vh - sy, H / geo.s)];
+}
+const mapLm = l => {
+  let x = (l.x * geo.vw * geo.s + geo.ox) / W, y = (l.y * geo.vh * geo.s + geo.oy) / H;
+  if (mirror()) x = 1 - x;
+  return {x, y, v: l.visibility ?? 1};
+};
+function mapDet(d){
+  const b = d.boundingBox, c = d.categories[0];
+  let x0 = (b.originX * geo.s + geo.ox) / W, x1 = ((b.originX + b.width) * geo.s + geo.ox) / W;
+  const y0 = (b.originY * geo.s + geo.oy) / H, y1 = ((b.originY + b.height) * geo.s + geo.oy) / H;
+  if (mirror()) [x0, x1] = [1 - x1, 1 - x0];
+  const cl = (a) => Math.min(1, Math.max(0, a));
+  return {cat:c.categoryName, score:c.score, x0, x1, y0, y1, area:(cl(x1) - cl(x0)) * (cl(y1) - cl(y0))};
+}
+
+/* ---------- motion / level ---------- */
+const mot = {ok:false, roll:0, pitch:0, gx:0, gy:0, gz:0};
+function onMotion(e){
+  const a = e.accelerationIncludingGravity;
+  if (!a || a.x == null) return;
+  const k = .2;
+  mot.gx += (a.x - mot.gx) * k; mot.gy += (a.y - mot.gy) * k; mot.gz += (a.z - mot.gz) * k;
+  const n = Math.hypot(mot.gx, mot.gy, mot.gz) || 1;
+  const ang = ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) * Math.PI / 180;
+  const xs = mot.gx * Math.cos(ang) + mot.gy * Math.sin(ang), ys = -mot.gx * Math.sin(ang) + mot.gy * Math.cos(ang);
+  let r = Math.atan2(xs, ys) * 180 / Math.PI;
+  if (r > 90) r -= 180; if (r < -90) r += 180;
+  mot.roll = r;
+  mot.pitch = Math.asin(Math.min(1, Math.abs(mot.gz) / n)) * 180 / Math.PI;
+  mot.ok = true;
+}
+function requestMotion(){
+  try {
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      return DeviceMotionEvent.requestPermission().then(r => { if (r === 'granted') addEventListener('devicemotion', onMotion); }).catch(() => {});
+    }
+    addEventListener('devicemotion', onMotion);
+  } catch (e) {}
+  return Promise.resolve();
+}
+
+/* ---------- camera ---------- */
+async function startCam(){
+  if (st.stream) st.stream.getTracks().forEach(t => t.stop());
+  st.stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:st.facing}, width:{ideal:1920}, height:{ideal:1080}}});
+  v.srcObject = st.stream;
+  v.classList.toggle('mir', mirror());
+  await v.play();
+}
+
+/* ---------- models ---------- */
+let pose = null, det = null;
+async function make(Cls, opts){
+  const fs = await filesetP;
+  try { return await Cls.createFromOptions(fs, {...opts, baseOptions:{...opts.baseOptions, delegate:'GPU'}}); }
+  catch (e) { return await Cls.createFromOptions(fs, {...opts, baseOptions:{...opts.baseOptions, delegate:'CPU'}}); }
+}
+let filesetP;
+async function loadModels(){
+  const L = $('#load');
+  try {
+    filesetP = FilesetResolver.forVisionTasks(BASE);
+    L.textContent = '載入物件辨識模型（1/2）…';
+    det = await make(ObjectDetector, {baseOptions:{modelAssetPath:DET_URL}, runningMode:'VIDEO', scoreThreshold:.35, maxResults:10});
+    L.textContent = '載入姿勢辨識模型（2/2）…';
+    pose = await make(PoseLandmarker, {baseOptions:{modelAssetPath:POSE_URL}, runningMode:'VIDEO', numPoses:4, minPoseDetectionConfidence:.5, minTrackingConfidence:.5});
+    L.hidden = true;
+  } catch (e) {
+    console.error(e);
+    L.textContent = 'AI 模型載入失敗，先用水平儀和格線拍（檢查網路後重新整理）';
+    setTimeout(() => L.hidden = true, 5000);
+  }
+}
+
+/* ---------- pixel analysis: horizon, sky, brightness, saliency ---------- */
+const pc = document.createElement('canvas'), px = pc.getContext('2d', {willReadFrequently:true});
+let pix = null;
+function analyzePixels(){
+  const long = 64;
+  const pw = W < H ? Math.round(long * W / H) : long, ph = W < H ? long : Math.round(long * H / W);
+  if (pc.width !== pw || pc.height !== ph) { pc.width = pw; pc.height = ph; }
+  if (mirror()) px.setTransform(-1, 0, 0, 1, pw, 0); else px.setTransform(1, 0, 0, 1, 0, 0);
+  px.drawImage(v, ...crop(), 0, 0, pw, ph);
+  const d = px.getImageData(0, 0, pw, ph).data, n = pw * ph;
+  const L = new Float32Array(n), S = new Float32Array(n);
+  let mr = 0, mg = 0, mb = 0, ml = 0;
+  for (let i = 0; i < n; i++) {
+    const r = d[i*4], gg = d[i*4+1], b = d[i*4+2];
+    const l = .299*r + .587*gg + .114*b, mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+    L[i] = l; S[i] = mx ? (mx - mn) / mx : 0;
+    mr += r; mg += gg; mb += b; ml += l;
+  }
+  mr /= n; mg /= n; mb /= n; ml /= n;
+  let vl = 0; for (let i = 0; i < n; i++) vl += (L[i] - ml) ** 2;
+  const sd = Math.sqrt(vl / n);
+
+  const rows = (x0, x1) => { const rm = []; for (let y = 0; y < ph; y++) { let s = 0; for (let x = x0; x < x1; x++) s += L[y*pw + x]; rm.push(s / (x1 - x0)); } return rm; };
+  const edge = (rm, ya, yb) => {
+    let best = 0, by = -1;
+    for (let y = Math.max(3, ya); y <= Math.min(ph - 3, yb); y++) {
+      const df = (rm[y-1] + rm[y-2] + rm[y-3]) / 3 - (rm[y] + rm[y+1] + rm[y+2]) / 3;
+      if (df > best) { best = df; by = y; }
+    }
+    return {y:by, d:best};
+  };
+  const hz = edge(rows(0, pw), Math.round(ph * .12), Math.round(ph * .88));
+  let horizon = null;
+  if (hz.y > 0 && hz.d > 16 && hz.d > sd * .55) {
+    const a = Math.max(2, Math.round(pw / 3));
+    const lE = edge(rows(0, a), hz.y - 6, hz.y + 6), rE = edge(rows(pw - a, pw), hz.y - 6, hz.y + 6);
+    let ang = 0;
+    if (lE.y > 0 && rE.y > 0 && lE.d > 10 && rE.d > 10) ang = Math.atan2((rE.y - lE.y) / ph * H, (pw - a) / pw * W) * 180 / Math.PI;
+    let sl = 0, ss = 0, sr = 0, sb = 0, c = 0;
+    for (let y = 0; y < hz.y; y++) for (let x = 0; x < pw; x++) { const i = y*pw + x; sl += L[i]; ss += S[i]; sr += d[i*4]; sb += d[i*4+2]; c++; }
+    sl /= c; ss /= c; sr /= c; sb /= c;
+    let sv = 0; for (let y = 0; y < hz.y; y++) for (let x = 0; x < pw; x++) sv += (L[y*pw + x] - sl) ** 2;
+    const sstd = Math.sqrt(sv / c);
+    horizon = {y:hz.y / ph, ang, interesting: sstd > 26 || (sr > sb + 15 && ss > .25), over: sl > 236, warm: sr > sb + 15};
+  }
+
+  // saliency: pixels far from the average colour
+  const D = new Float32Array(n); let md = 0;
+  for (let i = 0; i < n; i++) { D[i] = Math.hypot(d[i*4] - mr, d[i*4+1] - mg, d[i*4+2] - mb) + S[i] * 40; md += D[i]; }
+  md /= n; let dv = 0; for (let i = 0; i < n; i++) dv += (D[i] - md) ** 2;
+  const th = md + 1.2 * Math.sqrt(dv / n);
+  const xs = [], ys = [];
+  for (let i = 0; i < n; i++) if (D[i] > th) { xs.push(i % pw); ys.push((i / pw) | 0); }
+  let sal = null;
+  if (xs.length > n * .02 && xs.length < n * .45) {
+    xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
+    const q = (arr, p) => arr[Math.floor(p * (arr.length - 1))];
+    const x0 = q(xs, .1) / pw, x1 = (q(xs, .9) + 1) / pw, y0 = q(ys, .1) / ph, y1 = (q(ys, .9) + 1) / ph;
+    const spread = (x1 - x0) * (y1 - y0);
+    if (spread < .35) sal = {x0, x1, y0, y1, strong: spread < .15 && xs.length < n * .2};
+  }
+  return {L, pw, ph, mean:ml, horizon, sal};
+}
+function lumIn(b){
+  if (!pix) return 128;
+  const {L, pw, ph} = pix;
+  const x0 = Math.max(0, Math.floor(b.x0 * pw)), x1 = Math.min(pw, Math.ceil(b.x1 * pw));
+  const y0 = Math.max(0, Math.floor(b.y0 * ph)), y1 = Math.min(ph, Math.ceil(b.y1 * ph));
+  let s = 0, c = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { s += L[y*pw + x]; c++; }
+  return c ? s / c : 128;
+}
+
+/* ---------- helpers ---------- */
+const nearest = (arr, x) => arr.reduce((a, b) => Math.abs(b - x) < Math.abs(a - x) ? b : a);
+const back = () => !mirror();
+function moveH(dx){ // dx > 0: subject sits right of where it should be
+  if (back()) return dx > 0 ? ['→', '手機往右移一點'] : ['←', '手機往左移一點'];
+  return dx > 0 ? ['←', '身體往左移一點'] : ['→', '身體往右移一點'];
+}
+const moveV = dy => dy > 0 ? ['↓', '手機往下一點'] : ['↑', '手機往上一點'];
+const ok = p => p && p.v > .5;
+const mid = (a, b) => ({x:(a.x + b.x) / 2, y:(a.y + b.y) / 2});
+const angOf = (a, b) => Math.atan2((b.y - a.y) * H, (b.x - a.x) * W) * 180 / Math.PI;
+const angDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+const mirrorT = t => ({torso:180 - t.torso, lu:180 - t.ru, lf:180 - t.rf, ru:180 - t.lu, rf:180 - t.lf, lt:180 - t.rt, ls:180 - t.rs, rt:180 - t.lt, rs:180 - t.ls});
+
+function headTop(p){
+  const n = p[0], sh = mid(p[11], p[12]);
+  if (ok(n) && ok(p[11]) && ok(p[12])) return n.y - .8 * (sh.y - n.y);
+  if (ok(n)) return n.y - .08;
+  return null;
+}
+
+/* ---------- pose template matching ---------- */
+function poseAngles(p){
+  const A = p[11].x < p[12].x ? [11,13,15,23,25,27] : [12,14,16,24,26,28];
+  const B = A[0] === 11 ? [12,14,16,24,26,28] : [11,13,15,23,25,27];
+  const seg = (i, j) => (ok(p[i]) && ok(p[j])) ? angOf(p[i], p[j]) : null;
+  const sh = (ok(p[11]) && ok(p[12])) ? mid(p[11], p[12]) : null, hp = (ok(p[23]) && ok(p[24])) ? mid(p[23], p[24]) : null;
+  return {torso: sh && hp ? angOf(sh, hp) : null,
+    lu:seg(A[0],A[1]), lf:seg(A[1],A[2]), lt:seg(A[3],A[4]), ls:seg(A[4],A[5]),
+    ru:seg(B[0],B[1]), rf:seg(B[1],B[2]), rt:seg(B[3],B[4]), rs:seg(B[4],B[5])};
+}
+function matchScore(ang, t){
+  let s = 0, w = 0;
+  for (const [k, wt] of SEG) if (ang[k] != null) { s += wt * Math.max(0, 1 - angDiff(ang[k], t[k]) / 55); w += wt; }
+  return w >= 3 ? s / w : null;
+}
+function skeleton(t, S, T){
+  const dir = (a, l) => [Math.cos(a * Math.PI / 180) * l, Math.sin(a * Math.PI / 180) * l];
+  const add = (p, d) => [p[0] + d[0], p[1] + d[1]];
+  const hip = add(S, dir(t.torso, T));
+  const lS = add(S, dir(t.torso + 90, .38*T)), rS = add(S, dir(t.torso - 90, .38*T));
+  const lH = add(hip, dir(t.torso + 90, .26*T)), rH = add(hip, dir(t.torso - 90, .26*T));
+  const lE = add(lS, dir(t.lu, .6*T)), lW = add(lE, dir(t.lf, .55*T));
+  const rE = add(rS, dir(t.ru, .6*T)), rW = add(rE, dir(t.rf, .55*T));
+  const lK = add(lH, dir(t.lt, .95*T)), lA = add(lK, dir(t.ls, .9*T));
+  const rK = add(rH, dir(t.rt, .95*T)), rA = add(rK, dir(t.rs, .9*T));
+  const head = add(S, dir(t.torso, -.58*T));
+  return {head, hr:.24*T, lines:[[lS,rS],[lH,rH],[S,hip],[lS,lE,lW],[rS,rE,rW],[lH,lK,lA],[rH,rK,rA]]};
+}
+
+/* ---------- scene analysers ---------- */
+function newR(){ return {tips:[], score:null, empty:null, sub:'', from:null, target:null, boxes:[], horizon:null, ghost:null, match:null}; }
+function add(R, p, a, t){ if (p > 0) R.tips.push({p, a, t}); }
+function levelCheck(R, w = 3){
+  if (mot.ok && mot.pitch < 55 && Math.abs(mot.roll) > 1.5)
+    add(R, Math.min(15, (Math.abs(mot.roll) - 1) * w), '⟲', `手機拿正（歪了 ${Math.abs(mot.roll).toFixed(0)}°）`);
+}
+
+let poses = [], objs = [];
+function pickPose(){
+  let best = null, bw = 0;
+  for (const p of poses) {
+    if (!ok(p[11]) || !ok(p[12])) continue;
+    const w = Math.hypot((p[11].x - p[12].x) * W, (p[11].y - p[12].y) * H);
+    if (w > bw) { bw = w; best = p; }
+  }
+  return best;
+}
+
+function aPortrait(R){
+  const p = pickPose();
+  const tpl = st.pose ? POSES.find(x => x.id === st.pose) : null;
+  if (!p) {
+    R.empty = '把人放進畫面，我會幫你找最佳位置';
+    if (tpl) R.ghost = {t:tpl.a, S:[W * .5, H * .278], T:H * .225, m:null};
+    return;
+  }
+  const sh = mid(p[11], p[12]), sw = Math.hypot((p[11].x - p[12].x) * W, (p[11].y - p[12].y) * H);
+  const top = headTop(p) ?? 0;
+  const eyeY = ok(p[2]) && ok(p[5]) ? (p[2].y + p[5].y) / 2 : (ok(p[0]) ? p[0].y - .02 : sh.y - .1);
+  const kneeY = ok(p[25]) && ok(p[26]) ? Math.max(p[25].y, p[26].y) : null;
+  const ankY = ok(p[27]) && ok(p[28]) ? Math.max(p[27].y, p[28].y) : null;
+  const hipY = ok(p[23]) && ok(p[24]) ? (p[23].y + p[24].y) / 2 : null;
+  const feetIn = ankY != null && ankY < .985;
+  const kind = feetIn ? 'full' : (kneeY != null && kneeY < 1.06 ? 'knee' : (hipY != null && hipY < 1 ? 'half' : 'close'));
+  R.sub = {full:'全身', knee:'七分身', half:'半身', close:'特寫'}[kind];
+
+  // head
+  if (top < .01) add(R, kind === 'close' ? 8 : 32, '↑', kind === 'close' ? '頭頂切到了，手機往上一點' : '頭被切到了，手機往上或退後一點');
+  // joint cuts
+  if (kneeY != null && kneeY > .88 && kneeY < 1.06 && !feetIn) add(R, 25, '↕', '別切在膝蓋：往上切到大腿，或退後拍全身');
+  else if (ankY != null && ankY > .97 && ankY < 1.08) add(R, 22, '↓', '腳被切到了，手機往下一點把腳拍進來');
+
+  if (kind === 'full') {
+    const h = ankY - top;
+    if (h < .55) add(R, Math.min(22, (.7 - h) * 80), '＋', '人太小了，走近一點');
+    else if (top > .2) add(R, Math.min(20, (top - .14) * 110), '↓', '頭上空太多，手機往下一點');
+    if (ankY < .82 && h >= .55) add(R, Math.min(18, (.9 - ankY) * 70), '↑', '手機往上一點，讓腳靠近底邊（顯腿長）');
+  } else {
+    if (eyeY > .42) add(R, Math.min(24, (eyeY - .36) * 100), '↓', '眼睛放到上方三分線，手機往下一點');
+    else if (eyeY < .2 && top >= .01) add(R, Math.min(16, (.26 - eyeY) * 100), '↑', '頭頂太擠了，手機往上一點');
+  }
+  // horizontal placement with lead room
+  const subX = sh.x;
+  const f = ok(p[0]) && sw > 0 ? (p[0].x - sh.x) * W / sw : 0;
+  let tx;
+  if (Math.abs(f) > .25) { tx = f > 0 ? 1/3 : 2/3; R.sub += f > 0 ? '・面向右，前方留白' : '・面向左，前方留白'; }
+  else tx = nearest([1/3, .5, 2/3], subX);
+  const dx = subX - tx;
+  if (Math.abs(dx) > .05) { const [a, t] = moveH(dx); add(R, Math.min(25, Math.abs(dx) * 90), a, t); }
+  const ty = kind === 'full' ? Math.max(.08, top) : 1/3;
+  R.from = {x:subX, y: kind === 'full' ? top : eyeY};
+  R.target = {x:tx, y: kind === 'full' ? R.from.y : ty};
+  levelCheck(R);
+
+  if (tpl) {
+    const ang = poseAngles(p);
+    const m1 = matchScore(ang, tpl.a), m2 = matchScore(ang, mirrorT(tpl.a));
+    const useM = (m2 ?? 0) > (m1 ?? 0);
+    const m = useM ? m2 : m1;
+    const hp = (ok(p[23]) && ok(p[24])) ? mid(p[23], p[24]) : null;
+    const T = hp ? Math.hypot((hp.x - sh.x) * W, (hp.y - sh.y) * H) : sw * 1.3;
+    R.ghost = {t: useM ? mirrorT(tpl.a) : tpl.a, S:[sh.x * W, sh.y * H], T, m};
+    R.match = m;
+  }
+}
+
+function aFood(R){
+  const items = objs.filter(o => FOOD_MAIN.has(o.cat) && o.score > .4);
+  let main = null;
+  if (items.length) {
+    main = items.reduce((a, b) => b.area > a.area ? b : a);
+    R.boxes = items.map(o => ({...o, label: ZH[o.cat] || o.cat}));
+  } else if (pix && pix.sal) {
+    main = {...pix.sal, area:(pix.sal.x1 - pix.sal.x0) * (pix.sal.y1 - pix.sal.y0)};
+  }
+  const tall = items.some(o => TALL.has(o.cat)), many = items.length >= 3;
+  let angle = '45';
+  if (mot.ok) {
+    const p = mot.pitch;
+    if (p >= 78) { angle = 'top'; R.sub = '俯拍';
+      if (p < 85) add(R, 8, '◎', '手機再放平一點，正上方俯拍更整齊');
+      if (tall && !many) add(R, 6, '↗', '飲料、蛋糕用 45° 斜拍更有層次'); }
+    else if (p >= 60) { angle = 'mid'; R.sub = `${p.toFixed(0)}°`;
+      add(R, 16, '↕', many ? '菜很多，放平手機改用正上方俯拍' : '角度卡在中間：放平俯拍，或抬起到 45°'); }
+    else if (p >= 28) { angle = '45'; R.sub = '45° 斜拍';
+      if (many) add(R, 6, '◎', '菜很多？試試正上方俯拍'); }
+    else { angle = 'eye'; R.sub = '平視';
+      if (!tall) add(R, 14, '↓', '手機往下傾，用 45° 拍食物更立體'); }
+  }
+  if (!main) { R.empty = '對準食物，我會幫你找角度'; return; }
+  let cx = (main.x0 + main.x1) / 2, cy = (main.y0 + main.y1) / 2;
+  let tx, ty;
+  if (angle === 'top' && many) {
+    cx = items.reduce((s, o) => s + (o.x0 + o.x1) / 2, 0) / items.length;
+    cy = items.reduce((s, o) => s + (o.y0 + o.y1) / 2, 0) / items.length;
+    tx = .5; ty = .5; R.sub += '・整體置中';
+  } else if (angle === 'top') { tx = nearest([1/3, .5, 2/3], cx); ty = nearest([1/3, .5, 2/3], cy); }
+  else { tx = nearest([1/3, .5, 2/3], cx); ty = .6; }
+  R.from = {x:cx, y:cy}; R.target = {x:tx, y:ty};
+  const dx = cx - tx, dy = cy - ty;
+  if (Math.abs(dx) > .06) { const [a, t] = moveH(dx); add(R, Math.min(20, Math.abs(dx) * 80), a, t); }
+  if (Math.abs(dy) > .07) { const [a, t] = moveV(dy); add(R, Math.min(18, Math.abs(dy) * 70), a, t); }
+  if (main.area < .1) add(R, Math.min(22, (.18 - main.area) * 150), '＋', '靠近一點，讓食物佔滿畫面');
+  const edges = (main.x0 < .01) + (main.x1 > .99) + (main.y0 < .01) + (main.y1 > .99);
+  if (edges >= 3) add(R, 12, '－', '太近了，退後一點留點邊');
+  const l = lumIn(main);
+  if (l < 75) add(R, Math.min(20, (90 - l) * .6), '☀', '光線太暗，靠近窗邊或開燈');
+  if (angle !== 'top') levelCheck(R);
+}
+
+function aLand(R){
+  const h = pix && pix.horizon;
+  if (h) {
+    R.horizon = h;
+    const target = h.interesting ? 2/3 : 1/3;
+    const up = target > h.y; // horizon needs to move down → tilt phone up
+    const txt = `手機往${up ? '上抬' : '下壓'}，地平線對齊${target > .5 ? '下' : '上'}方三分線`;
+    if (h.y > .42 && h.y < .58) add(R, 16, up ? '↑' : '↓', txt);
+    else if (Math.abs(h.y - target) > .08) add(R, Math.min(12, Math.abs(h.y - target) * 60), up ? '↑' : '↓', txt);
+    R.sub = h.interesting ? (h.warm ? '天色很美，多留給天空' : '雲很漂亮，多留給天空') : '前景比較豐富，多留給地面';
+    if (Math.abs(h.ang) >= 4 && !(mot.ok && mot.pitch < 55)) add(R, Math.min(18, Math.abs(h.ang) * 3), '⟲', '地平線歪了，把手機轉正');
+    if (h.over) add(R, 8, '☀', '天空太亮，避開正對太陽');
+  } else { R.sub = '找地平線或一個主體'; }
+  const subj = objs.filter(o => o.score > .5 && o.area > .008 && o.area < .4).sort((a, b) => b.area - a.area)[0]
+    || (pix && pix.sal && pix.sal.strong ? pix.sal : null);
+  if (subj) {
+    const cx = (subj.x0 + subj.x1) / 2, cy = (subj.y0 + subj.y1) / 2;
+    const tx = nearest([1/3, 2/3], cx);
+    R.from = {x:cx, y:cy}; R.target = {x:tx, y:cy};
+    if (subj.cat) R.boxes = [{...subj, label: ZH[subj.cat] || ''}];
+    const dx = cx - tx;
+    if (Math.abs(dx) > .06) { const [a, t] = moveH(dx); add(R, Math.min(14, Math.abs(dx) * 60), a, t.replace('一點', '，主體放三分線')); }
+  }
+  if (!h && !subj) R.empty = '對準風景，找一條地平線';
+  levelCheck(R, 4);
+}
+
+function aEvent(R){
+  let ppl = objs.filter(o => o.cat === 'person' && o.score > .45);
+  if (!ppl.length && poses.length) ppl = poses.map(p => {
+    const vs = p.filter(ok); if (!vs.length) return null;
+    return {x0:Math.min(...vs.map(q => q.x)), x1:Math.max(...vs.map(q => q.x)), y0:Math.min(...vs.map(q => q.y)) - .05, y1:Math.max(...vs.map(q => q.y))};
+  }).filter(Boolean);
+  if (!ppl.length) { R.empty = '對準大家，我會幫你把每個人都框進來'; return; }
+  R.boxes = ppl.map(o => ({...o, label:''}));
+  R.sub = `${ppl.length} 人`;
+  const u = {x0:Math.min(...ppl.map(o => o.x0)), x1:Math.max(...ppl.map(o => o.x1)), y0:Math.min(...ppl.map(o => o.y0)), y1:Math.max(...ppl.map(o => o.y1))};
+  const cutL = ppl.some(o => o.x0 < .015), cutR = ppl.some(o => o.x1 > .985);
+  if (cutL && cutR) add(R, 22, '－', '兩邊都有人被切到，退後一點');
+  else if (cutL) { const [a, t] = moveH(-1); add(R, 20, a, '左邊有人被切到，' + t.replace('一點', '')); }
+  else if (cutR) { const [a, t] = moveH(1); add(R, 20, a, '右邊有人被切到，' + t.replace('一點', '')); }
+  const tops = poses.map(headTop).filter(x => x != null);
+  const top = tops.length ? Math.min(...tops) : u.y0;
+  if (top < .01) add(R, 25, '↑', '有人頭被切到，手機往上或退後');
+  else if (top > .28) add(R, Math.min(16, (top - .15) * 60), '↓', '上面空太多，手機往下一點');
+  const uh = u.y1 - u.y0, uw = u.x1 - u.x0;
+  if (uh < .35 && uw < .55) add(R, Math.min(20, (.5 - uh) * 60), '＋', '走近一點，讓大家佔滿畫面');
+  const cx = (u.x0 + u.x1) / 2;
+  if (Math.abs(cx - .5) > .08 && !cutL && !cutR) { const [a, t] = moveH(cx - .5); add(R, Math.min(16, Math.abs(cx - .5) * 70), a, t); }
+  R.from = {x:cx, y:Math.max(.05, top)}; R.target = {x:.5, y:R.from.y};
+  levelCheck(R);
+}
+
+const GOOD = {portrait:'構圖到位，拍！', food:'看起來好好吃，拍！', land:'構圖很穩，拍！', event:'大家都在畫面裡，拍！'};
+function analyze(){
+  const R = newR();
+  ({portrait:aPortrait, food:aFood, land:aLand, event:aEvent})[st.scene](R);
+  R.tips.sort((a, b) => b.p - a.p);
+  if (!R.empty) {
+    let s = 100 - R.tips.reduce((a, t) => a + t.p, 0);
+    if (R.match != null) s = s * .75 + R.match * 100 * .25;
+    R.score = Math.max(0, Math.min(100, s));
+  }
+  return R;
+}
+
+/* ---------- auto scene ---------- */
+let cand = null, candN = 0;
+function autoScene(){
+  const people = objs.filter(o => o.cat === 'person' && o.score > .5 && o.area > .015);
+  const food = objs.filter(o => FOOD_MAIN.has(o.cat) && o.score > .4);
+  let c;
+  if (people.length >= 2) c = 'event';
+  else if (people.length === 1 && people[0].area > .04) c = 'portrait';
+  else if (food.length || (mot.ok && mot.pitch > 50)) c = 'food';
+  else c = 'land';
+  if (c === cand) candN++; else { cand = c; candN = 1; }
+  if (candN > 6 && c !== st.scene) setScene(c);
+}
+function setScene(c){
+  st.scene = c;
+  $('#poses').hidden = c !== 'portrait';
+  if (c !== 'portrait' && c !== 'event') poses = [];
+  renderModes();
+}
+
+/* ---------- drawing ---------- */
+function drawGrid(){
+  g.strokeStyle = 'rgba(255,255,255,.38)'; g.lineWidth = 1;
+  g.beginPath();
+  for (const f of [1/3, 2/3]) { g.moveTo(W*f, 0); g.lineTo(W*f, H); g.moveTo(0, H*f); g.lineTo(W, H*f); }
+  g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.55)';
+  for (const a of [1/3, 2/3]) for (const b of [1/3, 2/3]) { g.beginPath(); g.arc(W*a, H*b, 2.5, 0, 7); g.fill(); }
+}
+function rr(x, y, w, h, r){ g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); }
+function drawBox(b){
+  const x = b.x0 * W, y = b.y0 * H, w = (b.x1 - b.x0) * W, h = (b.y1 - b.y0) * H, c = Math.min(18, w / 4, h / 4);
+  g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2.5; g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(x, y + c); g.lineTo(x, y); g.lineTo(x + c, y);
+  g.moveTo(x + w - c, y); g.lineTo(x + w, y); g.lineTo(x + w, y + c);
+  g.moveTo(x + w, y + h - c); g.lineTo(x + w, y + h); g.lineTo(x + w - c, y + h);
+  g.moveTo(x + c, y + h); g.lineTo(x, y + h); g.lineTo(x, y + h - c);
+  g.stroke();
+  if (b.label) {
+    g.font = '600 13px -apple-system,"PingFang TC",sans-serif';
+    const tw = g.measureText(b.label).width + 14;
+    g.fillStyle = 'rgba(0,0,0,.5)'; rr(x, Math.max(0, y - 24), tw, 20, 10); g.fill();
+    g.fillStyle = '#fff'; g.fillText(b.label, x + 7, Math.max(0, y - 24) + 15);
+  }
+}
+function drawHorizon(h){
+  const y = h.y * H, t = Math.tan(h.ang * Math.PI / 180) * W / 2;
+  const good = Math.abs(h.ang) < 4 && !(h.y > .42 && h.y < .58);
+  g.strokeStyle = good ? OK : ACC; g.lineWidth = 2; g.setLineDash([10, 8]);
+  g.beginPath(); g.moveTo(0, y - t); g.lineTo(W, y + t); g.stroke(); g.setLineDash([]);
+  g.font = '600 12px -apple-system,"PingFang TC",sans-serif'; g.fillStyle = good ? OK : ACC;
+  g.fillText('地平線', 12, y - t - 8);
+}
+function drawGhost(G){
+  const sk = skeleton(G.t, G.S, G.T);
+  const col = G.m == null ? 'rgba(255,255,255,.55)' : G.m > .8 ? 'rgba(61,220,132,.8)' : 'rgba(255,210,63,.7)';
+  g.strokeStyle = col; g.fillStyle = col; g.lineWidth = Math.max(5, G.T * .09); g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const ln of sk.lines) { g.beginPath(); g.moveTo(...ln[0]); for (let i = 1; i < ln.length; i++) g.lineTo(...ln[i]); g.stroke(); }
+  g.beginPath(); g.arc(sk.head[0], sk.head[1], sk.hr, 0, 7); g.stroke();
+}
+function drawGuide(f, t, good){
+  const fx = f.x * W, fy = f.y * H, tx = t.x * W, ty = t.y * H;
+  const close = Math.hypot(fx - tx, fy - ty) < 22;
+  g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 2; g.setLineDash([4, 6]);
+  if (!close) { g.beginPath(); g.moveTo(fx, fy); g.lineTo(tx, ty); g.stroke(); }
+  g.setLineDash([]);
+  g.strokeStyle = close || good ? OK : ACC; g.lineWidth = 3;
+  g.beginPath(); g.arc(tx, ty, 20, 0, 7); g.stroke();
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(fx, fy, 6, 0, 7); g.fill();
+}
+function drawLevel(){
+  if (!mot.ok) return;
+  const cx = W / 2, cy = H / 2;
+  if (mot.pitch >= 55) { // bubble level for top-down shots
+    const R0 = 34, n = Math.hypot(mot.gx, mot.gy, mot.gz) || 1;
+    let dx = -mot.gx / n * R0 * 3, dy = mot.gy / n * R0 * 3;
+    const m = Math.hypot(dx, dy); if (m > R0) { dx *= R0 / m; dy *= R0 / m; }
+    const good = mot.pitch > 86;
+    g.strokeStyle = good ? OK : 'rgba(255,255,255,.8)'; g.lineWidth = 2;
+    g.beginPath(); g.arc(cx, cy, R0, 0, 7); g.stroke();
+    g.beginPath(); g.moveTo(cx - 8, cy); g.lineTo(cx + 8, cy); g.moveTo(cx, cy - 8); g.lineTo(cx, cy + 8); g.stroke();
+    g.fillStyle = good ? OK : ACC; g.beginPath(); g.arc(cx + dx, cy + dy, 8, 0, 7); g.fill();
+    return;
+  }
+  const good = Math.abs(mot.roll) < 1.5, a = -mot.roll * Math.PI / 180;
+  g.save(); g.translate(cx, cy);
+  g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(-90, 0); g.lineTo(-70, 0); g.moveTo(70, 0); g.lineTo(90, 0); g.stroke();
+  g.rotate(a); g.strokeStyle = good ? OK : ACC; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(-62, 0); g.lineTo(-14, 0); g.moveTo(14, 0); g.lineTo(62, 0); g.stroke();
+  g.restore();
+}
+function draw(R, good){
+  g.setTransform(DPR, 0, 0, DPR, 0, 0); g.clearRect(0, 0, W, H);
+  if (st.grid) drawGrid();
+  R.boxes.forEach(drawBox);
+  if (R.horizon) drawHorizon(R.horizon);
+  if (R.ghost) drawGhost(R.ghost);
+  if (R.from && R.target) drawGuide(R.from, R.target, good);
+  drawLevel();
+}
+
+/* ---------- UI state ---------- */
+let shownTip = '', pendTip = '', pendN = 0, scoreS = null, goodSince = 0, counting = false, cooldown = 0;
+function updateUI(R){
+  const tipEl = $('#tip');
+  let a, t, sub, good = false;
+  if (R.empty) { a = '…'; t = R.empty; sub = R.sub; }
+  else if (!R.tips.length || R.tips[0].p < 4) { a = '✓'; t = GOOD[st.scene]; sub = R.sub; good = true; }
+  else { a = R.tips[0].a; t = R.tips[0].t; sub = R.sub; }
+  const label = (st.mode === 'auto' ? '自動・' : '') + SCENE_ZH[st.scene] + (sub ? '・' + sub : '') + (R.match != null ? `・姿勢 ${Math.round(R.match * 100)}%` : '');
+  const key = a + t;
+  if (key !== shownTip) { if (key === pendTip) pendN++; else { pendTip = key; pendN = 1; } }
+  if (key !== shownTip && (pendN > 8 || !shownTip)) {
+    shownTip = key;
+    tipEl.querySelector('b').textContent = a;
+    tipEl.querySelector('.t').textContent = t;
+    tipEl.classList.toggle('good', good);
+  }
+  tipEl.querySelector('.s').textContent = label;
+  if (R.score == null) scoreS = null; else scoreS = scoreS == null ? R.score : scoreS + (R.score - scoreS) * .12;
+  const sc = scoreS == null ? null : Math.round(scoreS);
+  $('#sc').textContent = sc == null ? '–' : sc;
+  const arc = $('#arc');
+  arc.style.strokeDashoffset = 157 * (1 - (sc ?? 0) / 100);
+  arc.style.stroke = sc == null ? '#888' : sc >= 85 ? OK : sc >= 60 ? ACC : '#FF7A59';
+  $('#shot').classList.toggle('good', sc != null && sc >= 85);
+
+  // auto shutter
+  const now = performance.now();
+  if (st.auto && sc != null && sc >= 88 && !counting && now > cooldown) {
+    if (!goodSince) goodSince = now;
+    if (now - goodSince > 1000) countdown();
+  } else if (sc == null || sc < 88) goodSince = 0;
+  return sc != null && sc >= 85;
+}
+function countdown(){
+  counting = true; goodSince = 0;
+  const el = $('#cd'); let n = 3;
+  el.style.display = 'grid'; el.textContent = n;
+  const iv = setInterval(() => {
+    n--;
+    if (n > 0) { el.textContent = n; return; }
+    clearInterval(iv); el.style.display = 'none';
+    capture(); counting = false; cooldown = performance.now() + 3000;
+  }, 700);
+}
+
+/* ---------- main loop ---------- */
+let lastT = -1, fr = 0;
+function loop(){
+  requestAnimationFrame(loop);
+  if (v.readyState < 2 || !v.videoWidth || !W) return;
+  calcGeo();
+  if (v.currentTime !== lastT) {
+    lastT = v.currentTime; fr++;
+    const now = performance.now();
+    try {
+      if (det && fr % 3 === 0) { objs = det.detectForVideo(v, now).detections.map(mapDet); if (st.mode === 'auto') autoScene(); }
+      if (pose && (st.scene === 'portrait' || st.scene === 'event') && fr % 2 === 0) poses = pose.detectForVideo(v, now).landmarks.map(l => l.map(mapLm));
+    } catch (e) { console.warn(e); }
+    if (fr % 3 === 1) { try { pix = analyzePixels(); } catch (e) { console.warn(e); } }
+  }
+  const R = analyze();
+  const good = updateUI(R);
+  draw(R, good);
+}
+
+/* ---------- capture & gallery ---------- */
+const shots = []; let cur = 0;
+function capture(){
+  if (!v.videoWidth) return;
+  const [sx, sy, sw, sh] = crop();
+  const c = document.createElement('canvas');
+  c.width = Math.round(sw); c.height = Math.round(sh);
+  const x = c.getContext('2d');
+  if (mirror()) { x.translate(c.width, 0); x.scale(-1, 1); }
+  x.drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  const fl = $('#flash'); fl.style.transition = 'none'; fl.style.opacity = .85;
+  requestAnimationFrame(() => { fl.style.transition = 'opacity .35s'; fl.style.opacity = 0; });
+  c.toBlob(b => {
+    if (!b) return;
+    const url = URL.createObjectURL(b);
+    shots.unshift({b, url}); cur = 0;
+    const im = document.createElement('img'); im.src = url; im.alt = '剛拍的照片';
+    $('#thumb').replaceChildren(im);
+  }, 'image/jpeg', .92);
+}
+function renderSheet(){
+  if (!shots.length) { $('#sheet').hidden = true; return; }
+  cur = Math.min(cur, shots.length - 1);
+  const im = document.createElement('img'); im.src = shots[cur].url; im.alt = '照片';
+  $('#big').replaceChildren(im);
+  $('#cnt').textContent = `照片 ${cur + 1}／${shots.length}`;
+  $('#strip').innerHTML = shots.map((s, i) => `<button data-i="${i}" aria-pressed="${i === cur}"><img src="${s.url}" alt=""></button>`).join('');
+}
+$('#thumb').onclick = () => { if (!shots.length) return; $('#sheet').hidden = false; renderSheet(); };
+$('#close').onclick = () => { $('#sheet').hidden = true; };
+$('#strip').onclick = e => { const b = e.target.closest('button'); if (b) { cur = +b.dataset.i; renderSheet(); } };
+$('#del').onclick = () => {
+  const [s] = shots.splice(cur, 1); if (s) URL.revokeObjectURL(s.url);
+  if (!shots.length) $('#thumb').replaceChildren(); else { const im = document.createElement('img'); im.src = shots[0].url; $('#thumb').replaceChildren(im); }
+  renderSheet();
+};
+$('#save').onclick = async () => {
+  const s = shots[cur]; if (!s) return;
+  const f = new File([s.b], `photo-${Date.now()}.jpg`, {type:'image/jpeg'});
+  try {
+    if (navigator.canShare && navigator.canShare({files:[f]})) { await navigator.share({files:[f]}); return; }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = s.url; a.download = f.name; document.body.append(a); a.click(); a.remove();
+};
+
+/* ---------- controls ---------- */
+function renderModes(){
+  $('#modes').innerHTML = MODES.map(([id, n]) => {
+    const on = st.mode === id;
+    const lab = id === 'auto' && on ? `自動・${SCENE_ZH[st.scene]}` : n;
+    return `<button class="glass" data-m="${id}" aria-pressed="${on}">${lab}</button>`;
+  }).join('');
+}
+$('#modes').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  st.mode = b.dataset.m;
+  if (st.mode !== 'auto') setScene(st.mode); else { candN = 0; renderModes(); }
+  shownTip = '';
+};
+function poseIcon(t){
+  const sk = skeleton(t, [20, 13], 10);
+  const path = sk.lines.map(l => 'M' + l.map(p => p.map(n => n.toFixed(1)).join(' ')).join('L')).join('');
+  return `<svg viewBox="0 0 40 48" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/><circle cx="${sk.head[0].toFixed(1)}" cy="${sk.head[1].toFixed(1)}" r="${sk.hr.toFixed(1)}"/></g></svg>`;
+}
+function renderPoses(){
+  $('#poses').innerHTML = `<button class="glass" data-p="" aria-pressed="${!st.pose}"><svg viewBox="0 0 40 48" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.4"><rect x="6" y="8" width="28" height="32" rx="4"/><path d="M15 8v32M25 8v32M6 19h28M6 29h28" stroke-opacity=".6"/></g></svg>只看構圖</button>`
+    + POSES.map(p => `<button class="glass" data-p="${p.id}" aria-pressed="${st.pose === p.id}">${poseIcon(p.a)}${p.n}</button>`).join('');
+}
+$('#poses').onclick = e => { const b = e.target.closest('button'); if (!b) return; st.pose = b.dataset.p || null; renderPoses(); };
+$('#bGrid').onclick = e => { st.grid = !st.grid; e.currentTarget.setAttribute('aria-pressed', st.grid); };
+$('#bAuto').onclick = e => { st.auto = !st.auto; e.currentTarget.setAttribute('aria-pressed', st.auto); goodSince = 0; };
+$('#shot').onclick = () => { if (!counting) capture(); };
+$('#flip').onclick = async () => {
+  st.facing = st.facing === 'environment' ? 'user' : 'environment';
+  try { await startCam(); } catch (e) { console.warn(e); }
+  poses = []; objs = []; shownTip = '';
+};
+
+/* ---------- start ---------- */
+$('#go').onclick = async () => {
+  const err = $('#err'); err.textContent = '';
+  const motP = requestMotion();
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    err.textContent = '這個頁面要用 https:// 網址開啟才能使用相機（直接打開檔案不行）。';
+    return;
+  }
+  $('#go').disabled = true;
+  try {
+    $('#app').hidden = false; resize();
+    await startCam();
+    await motP;
+    $('#start').hidden = true;
+    renderModes(); renderPoses(); setScene('land');
+    requestAnimationFrame(loop);
+    loadModels();
+  } catch (e) {
+    console.error(e);
+    $('#app').hidden = true; $('#go').disabled = false;
+    err.textContent = e && e.name === 'NotAllowedError'
+      ? '相機權限被拒絕了。到「設定 › Safari › 相機」改成「允許」，再重新整理。'
+      : '無法開啟相機：' + (e && e.message || e);
+  }
+};
+}
+</script>
+</body>
+</html>
