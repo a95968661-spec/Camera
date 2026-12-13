@@ -12,7 +12,7 @@
 <meta name="theme-color" content="#000000">
 <style>
 :root{--acc:#FFD23F;--ok:#3DDC84;--warn:#FF9F43;--glass:rgba(20,20,22,.55);--ink:#fff;
---st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
 [hidden]{display:none!important}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#000;color:var(--ink);overflow:hidden;
@@ -130,6 +130,15 @@ background:linear-gradient(transparent,rgba(0,0,0,.55) 40%)}
 #shot.good i{background:var(--ok)}
 #flip{width:52px;height:52px;border-radius:50%;display:grid;place-items:center}
 #flip svg{width:26px;height:26px}
+@media (orientation:landscape){
+#top{right:auto;width:min(560px,calc(100% - 210px - var(--sl) - var(--sr)));padding:calc(var(--st) + 8px) 0 0 calc(var(--sl) + 12px);gap:6px}
+#tip{min-height:46px;padding:6px 12px}
+#chipsR{justify-content:flex-start}
+#bottom{left:auto;top:0;flex-direction:row;align-items:stretch;gap:6px;padding:8px calc(var(--sr) + 8px) calc(var(--sb) + 8px) 0;background:linear-gradient(to right,transparent,rgba(0,0,0,.55) 40%)}
+#ctrl{flex-direction:column;justify-content:space-around;padding:8px 0;width:88px}
+#poses{flex-direction:column;overflow-x:hidden;overflow-y:auto;scroll-snap-type:y mandatory;padding:6px 4px}
+#poses button{width:68px}
+}
 </style>
   <div id="bottom">
     <div id="poses" hidden role="group" aria-label="姿勢參考"></div>
@@ -206,6 +215,7 @@ function resize(){
   ov.style.width = W + 'px'; ov.style.height = H + 'px';
 }
 addEventListener('resize', resize);
+addEventListener('orientationchange', () => setTimeout(resize, 350));
 function calcGeo(){
   const vw = v.videoWidth, vh = v.videoHeight;
   const s = Math.max(W / vw, H / vh);
@@ -230,7 +240,7 @@ function mapDet(d){
 }
 
 /* ---------- motion / level ---------- */
-const mot = {ok:false, roll:0, pitch:0, gx:0, gy:0, gz:0};
+const mot = {ok:false, roll:0, pitch:0, gx:0, gy:0, gz:0, side:false};
 function onMotion(e){
   const a = e.accelerationIncludingGravity;
   if (!a || a.x == null) return;
@@ -242,6 +252,8 @@ function onMotion(e){
   let r = Math.atan2(xs, ys) * 180 / Math.PI;
   if (r > 90) r -= 180; if (r < -90) r += 180;
   mot.roll = r;
+  // phone held sideways while the page stays upright = rotation lock is on
+  mot.side = W < H && Math.abs(xs) > Math.abs(ys) * 1.3 && Math.hypot(xs, ys) > n * .5;
   mot.pitch = Math.asin(Math.min(1, Math.abs(mot.gz) / n)) * 180 / Math.PI;
   mot.ok = true;
 }
@@ -415,7 +427,7 @@ function skeleton(t, S, T){
 function newR(){ return {tips:[], score:null, empty:null, sub:'', from:null, target:null, boxes:[], horizon:null, ghost:null, match:null}; }
 function add(R, p, a, t){ if (p > 0) R.tips.push({p, a, t}); }
 function levelCheck(R, w = 3){
-  if (mot.ok && mot.pitch < 55 && Math.abs(mot.roll) > 1.5)
+  if (mot.ok && !mot.side && mot.pitch < 55 && Math.abs(mot.roll) > 1.5)
     add(R, Math.min(15, (Math.abs(mot.roll) - 1) * w), '⟲', `手機拿正（歪了 ${Math.abs(mot.roll).toFixed(0)}°）`);
 }
 
@@ -589,7 +601,9 @@ const GOOD = {portrait:'構圖到位，拍！', food:'看起來好好吃，拍�
 function analyze(){
   const R = newR();
   ({portrait:aPortrait, food:aFood, land:aLand, event:aEvent})[st.scene](R);
+  if (mot.ok && mot.side) R.tips.push({p:40, a:'⟳', t:'要橫拍：從控制中心關掉「直向鎖定」，畫面就會轉過來'});
   R.tips.sort((a, b) => b.p - a.p);
+  if (R.empty && mot.ok && mot.side) R.empty = R.tips[0].t;
   if (!R.empty) {
     let s = 100 - R.tips.reduce((a, t) => a + t.p, 0);
     if (R.match != null) s = s * .75 + R.match * 100 * .25;
@@ -670,7 +684,7 @@ function drawGuide(f, t, good){
   g.fillStyle = '#fff'; g.beginPath(); g.arc(fx, fy, 6, 0, 7); g.fill();
 }
 function drawLevel(){
-  if (!mot.ok) return;
+  if (!mot.ok || mot.side) return;
   const cx = W / 2, cy = H / 2;
   if (mot.pitch >= 55) { // bubble level for top-down shots
     const R0 = 34, n = Math.hypot(mot.gx, mot.gy, mot.gz) || 1;
